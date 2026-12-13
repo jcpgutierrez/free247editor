@@ -1,0 +1,690 @@
+<title>RVS</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: an edit-bay monitor. Program monitor + timeline + transport on the left, the note log on the
+   right, everything inside one laptop screen (no page scroll); stacks and scrolls on phones. */
+:root {
+  --bg: #e9eaed; --panel: #f6f6f8; --raised: #ffffff; --stage: #dcdde2; --ink: #15161a; --muted: #5c5f69;
+  --line: #d1d3d9; --accent: #ffd60a; --on-accent: #15161a; --mark: #d9a400; --done: #23884a; --danger: #b3261e;
+  --shadow: 0 1px 2px rgb(20 22 30 / .06), 0 8px 24px rgb(20 22 30 / .08);
+  --display: "Barlow Condensed", "Arial Narrow", "Avenir Next Condensed", sans-serif;
+  --body: "Barlow", "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e0f12; --panel: #16171b; --raised: #1e1f25; --stage: #08090b; --ink: #eeeef0; --muted: #8f929c;
+  --line: #2a2c33; --mark: #ffd60a; --done: #4cc77a; --danger: #ff7a70;
+  --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 10px 30px rgb(0 0 0 / .35); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0e0f12; --panel: #16171b; --raised: #1e1f25; --stage: #08090b; --ink: #eeeef0; --muted: #8f929c;
+  --line: #2a2c33; --mark: #ffd60a; --done: #4cc77a; --danger: #ff7a70;
+  --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 10px 30px rgb(0 0 0 / .35); color-scheme: dark }
+
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 400 15px/1.45 var(--body); overflow: hidden; }
+button, select, textarea, input { font: inherit; color: inherit; }
+.app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); box-sizing: border-box;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 10px 14px; gap: 12px; }
+
+/* ---------- top bar ---------- */
+.top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; min-width: 0; }
+.brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; }
+.logo { font: 800 30px/1 var(--display); letter-spacing: .04em; background: var(--accent); color: var(--on-accent);
+  padding: 4px 9px 2px; border-radius: 6px; }
+.by { font: 600 13px/1 var(--mono); color: var(--ink); }
+.tag { font: 600 13px/1 var(--display); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.field { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.field label { font: 600 12px/1 var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+select { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; max-width: min(340px, 60vw); min-width: 0; }
+.btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--panel); border-radius: 8px;
+  padding: 8px 13px; cursor: pointer; font-weight: 600; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.btn.primary:hover { filter: brightness(.96); }
+.btn.ghost { background: transparent; }
+.btn svg { width: 16px; height: 16px; flex: none; }
+.btn:focus-visible, select:focus-visible, textarea:focus-visible, .chip:focus-visible, .pin:focus-visible,
+.tabs button:focus-visible, .scrub:focus-visible, .note .tools button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- workspace ---------- */
+.work { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 30vw, 420px); gap: 14px; min-height: 0; }
+.monitor { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; gap: 10px; min-height: 0; min-width: 0;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; box-shadow: var(--shadow); }
+.stage { min-height: 0; background: var(--stage); border-radius: 10px; display: grid; place-items: center; overflow: hidden; position: relative;
+  background-image: radial-gradient(color-mix(in srgb, var(--muted) 22%, transparent) 1px, transparent 1.2px); background-size: 18px 18px; }
+.screen { height: 100%; max-width: 100%; aspect-ratio: 9 / 16; background: #000; display: grid; place-items: center; overflow: hidden;
+  border-radius: 6px; box-shadow: 0 0 0 1px rgb(255 255 255 / .06); }
+.screen video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.stage.over::after { content: ""; position: absolute; inset: 8px; border: 3px dashed var(--accent); border-radius: 10px; pointer-events: none; }
+.empty-stage { display: grid; justify-items: center; gap: 12px; text-align: center; padding: 24px; max-width: 360px; }
+.empty-stage svg { width: 170px; height: auto; }
+.empty-stage h2 { margin: 0; font: 700 26px/1.1 var(--display); letter-spacing: .02em; text-wrap: balance; }
+.empty-stage p { margin: 0; color: var(--muted); }
+.empty-stage .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+/* timeline: ruler + track with note pins and playhead */
+.timeline { display: grid; gap: 2px; user-select: none; }
+.ruler { position: relative; height: 16px; font: 500 10px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ruler span { position: absolute; top: 0; transform: translateX(-50%); padding-top: 6px; }
+.ruler span::before { content: ""; position: absolute; left: 50%; top: 0; width: 1px; height: 4px; background: var(--line); }
+.scrub { position: relative; height: 42px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; touch-action: none; overflow: hidden; }
+.scrub .fill { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 22%, transparent); pointer-events: none; }
+.scrub .head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
+.pin { position: absolute; top: 6px; bottom: 6px; width: 8px; margin-left: -4px; border: 0; padding: 0; border-radius: 3px; cursor: pointer; background: var(--mark); }
+.pin.done { background: var(--done); }
+.pin:hover { transform: scaleX(1.4); }
+
+.transport { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tc { font: 700 22px/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.01em; padding: 0 6px; }
+.tc small { font-size: 13px; color: var(--muted); font-weight: 500; }
+.transport .add { margin-left: auto; font-size: 16px; padding: 10px 16px; }
+kbd { font: 700 11px/1 var(--mono); border: 1px solid currentColor; border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; opacity: .75; }
+
+/* ---------- notes ---------- */
+.log { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; box-shadow: var(--shadow); }
+.log-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.log-head h2 { margin: 0 auto 0 0; font: 700 22px/1 var(--display); letter-spacing: .03em; }
+.count { font: 700 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 5px 7px; border-radius: 999px; border: 1px solid var(--line); }
+.count.open { color: var(--mark); } .count.done { color: var(--done); }
+.tabs { display: flex; gap: 4px; }
+.tabs button { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 5px 11px; cursor: pointer; font-weight: 600; font-size: 13px; }
+.tabs button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.composer { display: grid; gap: 8px; background: var(--raised); border: 2px solid var(--accent); border-radius: 10px; padding: 10px; }
+.composer textarea { width: 100%; min-height: 76px; resize: vertical; border: 1px solid var(--line); border-radius: 8px; padding: 9px; background: var(--panel); box-sizing: border-box; }
+.composer .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.composer .hint { margin-left: auto; }
+.list { flex: 1 1 0; display: grid; align-content: start; gap: 8px; overflow-y: auto; min-height: 0; padding-right: 2px; }
+.note { background: var(--raised); border: 1px solid var(--line); border-left: 4px solid var(--mark); border-radius: 9px; padding: 9px 11px; display: grid; gap: 5px; min-width: 0; }
+.note.done { border-left-color: var(--done); }
+.note.now { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent); }
+.note .row { display: flex; gap: 8px; align-items: center; }
+.note .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.note .reply { font-size: 14px; color: var(--done); border-top: 1px dashed var(--line); padding-top: 5px; overflow-wrap: anywhere; }
+.status { font: 700 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mark); }
+.note.done .status { color: var(--done); }
+.note .tools { margin-left: auto; display: flex; gap: 2px; }
+.note .tools button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; padding: 3px 6px; border-radius: 5px; }
+.note .tools button:hover { color: var(--ink); background: var(--panel); }
+.note .tools button.del:hover { color: var(--danger); }
+.chip { font: 700 13px/1 var(--mono); background: var(--accent); color: var(--on-accent); padding: 5px 7px; border-radius: 5px; border: 0; cursor: pointer; font-variant-numeric: tabular-nums; }
+.empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; padding: 14px; font-size: 14px; }
+.log-foot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--line); padding-top: 10px; }
+.log-foot .hint { flex: 1 1 100%; }
+.btn.linked { border-color: var(--done); color: var(--done); }
+.btn.linked svg { color: var(--done); }
+.hint { font-size: 13px; color: var(--muted); margin: 0; }
+.hint b { color: var(--ink); }
+
+/* ---------- how to use ---------- */
+dialog { border: 1px solid var(--line); border-radius: 16px; padding: 0; background: var(--panel); color: var(--ink);
+  width: min(980px, calc(100vw - 32px)); max-height: calc(100vh - 32px); box-shadow: var(--shadow); }
+dialog::backdrop { background: rgb(8 9 12 / .55); }
+.guide { display: grid; gap: 16px; padding: 22px 24px; overflow-y: auto; max-height: calc(100vh - 34px); box-sizing: border-box; }
+.guide-head { display: flex; align-items: start; gap: 12px; }
+.guide-head h2 { margin: 0; font: 800 34px/1 var(--display); letter-spacing: .02em; text-wrap: balance; }
+.guide-head p { margin: 6px 0 0; color: var(--muted); max-width: 62ch; }
+.guide-head .btn { margin-left: auto; }
+.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; list-style: none; margin: 0; padding: 0; counter-reset: s; }
+.step { background: var(--raised); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 8px; align-content: start; counter-increment: s; }
+.step svg { width: 100%; height: auto; border-radius: 8px; background: var(--stage); display: block; }
+.step h3 { margin: 0; font: 700 19px/1.15 var(--display); letter-spacing: .02em; }
+.step h3::before { content: counter(s); display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 8px; border-radius: 50%;
+  background: var(--accent); color: var(--on-accent); font: 700 13px/1 var(--mono); vertical-align: 2px; }
+.step p { margin: 0; font-size: 14px; color: var(--muted); }
+.req { display: flex; gap: 10px; align-items: start; background: color-mix(in srgb, var(--accent) 14%, var(--raised));
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+.req svg { width: 18px; height: 18px; flex: none; margin-top: 1px; color: var(--ink); }
+.req p { margin: 0; }
+.req a, .needs a { color: inherit; font-weight: 700; }
+.needs { font-size: 12px; color: var(--muted); }
+.keys { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; color: var(--muted); }
+.keys span { display: inline-flex; align-items: center; gap: 6px; }
+.keys kbd { color: var(--ink); opacity: 1; }
+/* sample-graphic parts, colored from the theme */
+.g-bg { fill: var(--stage); } .g-card { fill: var(--raised); } .g-line { stroke: var(--line); } .g-ink { fill: var(--ink); }
+.g-mut { fill: var(--muted); } .g-acc { fill: var(--accent); } .g-onacc { fill: var(--on-accent); } .g-mark { fill: var(--mark); }
+.g-done { fill: var(--done); } .g-stroke-acc { stroke: var(--accent); } .g-stroke-ink { stroke: var(--ink); } .g-screen { fill: #000; }
+
+.drop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 80%, transparent); }
+.drop p { margin: 0; font: 700 30px/1.2 var(--display); letter-spacing: .02em; background: var(--accent); color: var(--on-accent);
+  padding: 16px 26px; border-radius: 12px; box-shadow: var(--shadow); }
+.toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--ink); color: var(--bg);
+  padding: 10px 16px; border-radius: 8px; font-weight: 600; z-index: 30; }
+
+@media (max-width: 1100px) { .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) {
+  body { overflow: auto; } .app { height: auto; min-height: 100%; }
+  .work { grid-template-columns: 1fr; } .stage { height: 62vh; } .log { min-height: 420px; }
+  .tag { display: none; }
+}
+@media (max-width: 560px) { .steps { grid-template-columns: 1fr; } .transport .add { margin-left: 0; width: 100%; justify-content: center; } }
+@media (prefers-reduced-motion: no-preference) { .btn, .note, .pin { transition: border-color .15s, transform .12s, box-shadow .15s; } }
+</style>
+
+<div class="app">
+  <header class="top">
+    <div class="brand"><span class="logo">RVS</span><span class="by">by @jcpgutierrez</span><span class="tag">Video review for your Claude editor</span></div>
+    <div class="field">
+      <label for="draft-select">Draft</label>
+      <select id="draft-select" aria-label="Choose a draft"><option value="">Loading…</option></select>
+    </div>
+    <label class="btn" for="local-file"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 11V2M4.5 5.5 8 2l3.5 3.5M2.5 10.5v3h11v-3"/></svg>Open video</label>
+    <input id="local-file" type="file" accept="video/*" hidden>
+    <button class="btn" id="howto-btn" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6.3"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.6.3-.8.6-.8 1.2M8 11.4v.2"/></svg>How to use</button>
+    <button class="btn ghost" id="theme" type="button" aria-label="Switch light or dark theme">Dark</button>
+  </header>
+
+  <main class="work">
+    <section class="monitor" aria-label="Player">
+      <div class="stage" id="stage">
+        <div class="screen" id="screen" hidden></div>
+        <div class="empty-stage" id="empty-stage">
+          <svg viewBox="0 0 170 120" aria-hidden="true">
+            <rect class="g-card g-line" x="45" y="6" width="62" height="108" rx="8" stroke-width="2" stroke-dasharray="6 5" fill="none"/>
+            <rect class="g-card" x="92" y="40" width="58" height="46" rx="6"/>
+            <path class="g-acc" d="M100 50h22l8 8v20h-30z"/>
+            <path class="g-onacc" d="M110 58v14l11-7z"/>
+            <path class="g-stroke-ink" d="M76 64h14m0 0-6-6m6 6-6 6" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <h2>Drop a draft here</h2>
+          <p>Drag a video from your computer onto this page, or open one. Then pause where something needs a fix and add a note.</p>
+          <div class="row">
+            <label class="btn primary" for="local-file">Open video</label>
+            <button class="btn" type="button" data-howto>How to use</button>
+          </div>
+          <p class="needs">Works only with <a href="https://github.com/jcpgutierrez/free247editor" target="_blank" rel="noopener">free247editor</a> for Claude. RVS takes the notes; Claude makes the edits.</p>
+        </div>
+      </div>
+      <div class="timeline">
+        <div class="ruler" id="ruler" aria-hidden="true"></div>
+        <div class="scrub" id="scrub" role="slider" aria-label="Seek" aria-valuemin="0" tabindex="0">
+          <div class="fill" id="fill"></div><div class="head" id="head"></div>
+        </div>
+      </div>
+      <div class="transport">
+        <button class="btn" id="back1" type="button" aria-label="Back 1 second">−1s</button>
+        <button class="btn" id="play" type="button">Play</button>
+        <button class="btn" id="fwd1" type="button" aria-label="Forward 1 second">+1s</button>
+        <span class="tc" id="time">0:00.0 <small>/ 0:00.0</small></span>
+        <button class="btn primary add" id="add" type="button">+ Note at 0:00.0 <kbd>N</kbd></button>
+      </div>
+    </section>
+
+    <section class="log" aria-label="Notes">
+      <div class="log-head">
+        <h2>Notes</h2>
+        <span class="count open" id="c-open">0 open</span>
+        <span class="count done" id="c-done">0 done</span>
+        <div class="tabs" role="group" aria-label="Filter notes">
+          <button type="button" data-f="open" aria-pressed="true">Open</button>
+          <button type="button" data-f="all" aria-pressed="false">All</button>
+          <button type="button" data-f="done" aria-pressed="false">Done</button>
+        </div>
+      </div>
+      <form class="composer" id="composer" hidden>
+        <div class="row"><button class="chip" id="comp-time" type="button" title="Jump to this moment">0:00.0</button>
+          <span class="hint">What should change here?</span></div>
+        <label for="note-text" hidden>Note</label>
+        <textarea id="note-text" placeholder="e.g. make the title bigger, it's covered by the buttons"></textarea>
+        <div class="row">
+          <button class="btn primary" type="submit">Save note</button>
+          <button class="btn" type="button" id="cancel">Cancel</button>
+          <span class="hint"><kbd>Enter</kbd> save · <kbd>Esc</kbd> cancel</span>
+        </div>
+      </form>
+      <div class="list" id="list"></div>
+      <div class="log-foot">
+        <button class="btn" id="folder" type="button" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.8 4.2c0-.8.6-1.4 1.4-1.4h3l1.4 1.6h5.2c.8 0 1.4.6 1.4 1.4v6.3c0 .8-.6 1.4-1.4 1.4H3.2c-.8 0-1.4-.6-1.4-1.4z"/></svg><span id="folder-label">Connect folder</span></button>
+        <button class="btn" id="copy" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M10.5 5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5H5"/></svg>Copy notes</button>
+        <button class="btn" id="save" type="button" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M2.5 12.5v1h11v-1"/></svg>Save notes file</button>
+        <p class="hint" id="send-hint"></p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="howto" aria-labelledby="howto-title">
+  <div class="guide">
+    <div class="guide-head">
+      <div>
+        <h2 id="howto-title">How to use RVS</h2>
+        <p class="by">by @jcpgutierrez</p>
+        <p>Review a draft the way you would with a human editor: watch it, stop where something's off, and leave a note at that exact second. Claude makes the changes and renders the next version.</p>
+      </div>
+      <button class="btn" type="button" id="howto-close">Got it</button>
+    </div>
+    <div class="req" role="note">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.3"/><path d="M8 7.2v4M8 4.8v.2"/></svg>
+      <p><b>Works only with free247editor for Claude.</b> RVS collects your notes; it doesn't edit the video. The edits are made by Claude in your own
+        <a href="https://github.com/jcpgutierrez/free247editor" target="_blank" rel="noopener">free247editor</a> setup. Set that up first, then use RVS to review its drafts.</p>
+    </div>
+    <ol class="steps">
+      <li class="step">
+        <svg viewBox="0 0 240 140" aria-hidden="true">
+          <rect class="g-bg" width="240" height="140"/>
+          <rect class="g-screen" x="88" y="12" width="64" height="114" rx="6"/>
+          <rect x="91" y="15" width="58" height="108" rx="4" fill="none" class="g-stroke-acc" stroke-width="2" stroke-dasharray="5 4"/>
+          <g transform="translate(150 66)"><rect class="g-card" width="62" height="44" rx="6"/><path class="g-acc" d="M8 8h26l8 8v20H8z"/><path class="g-onacc" d="M20 16v14l11-7z"/><text x="31" y="56" text-anchor="middle" class="g-mut" font-family="JetBrains Mono, monospace" font-size="9">draft.mp4</text></g>
+          <path d="M144 78 128 70" class="g-stroke-ink" stroke-width="3" stroke-linecap="round"/><path d="M128 70l8 0m-8 0 4 7" class="g-stroke-ink" stroke-width="3" stroke-linecap="round" fill="none"/>
+        </svg>
+        <h3>Load the draft</h3>
+        <p>Drag the video file onto the page, or click <b>Open video</b>. On a published desk, the newest draft opens by itself.</p>
+      </li>
+      <li class="step">
+        <svg viewBox="0 0 240 140" aria-hidden="true">
+          <rect class="g-bg" width="240" height="140"/>
+          <rect class="g-card" x="16" y="58" width="208" height="30" rx="6"/>
+          <rect x="16" y="58" width="104" height="30" rx="6" class="g-acc" opacity=".3"/>
+          <rect class="g-mark" x="62" y="63" width="6" height="20" rx="2"/>
+          <rect class="g-done" x="168" y="63" width="6" height="20" rx="2"/>
+          <rect class="g-ink" x="119" y="50" width="2" height="46"/>
+          <g transform="translate(96 16)"><rect class="g-acc" width="48" height="26" rx="5"/><text x="24" y="17" text-anchor="middle" class="g-onacc" font-family="JetBrains Mono, monospace" font-weight="700" font-size="12">0:12.6</text></g>
+          <g transform="translate(100 104)"><rect class="g-card g-line" width="40" height="26" rx="5" stroke-width="1.5"/><text x="20" y="18" text-anchor="middle" class="g-ink" font-family="JetBrains Mono, monospace" font-weight="700" font-size="14">N</text></g>
+        </svg>
+        <h3>Pause and press N</h3>
+        <p>Play it. When something needs a fix, press <kbd>N</kbd> or <b>+ Note</b>. The note is pinned to that exact second on the timeline.</p>
+      </li>
+      <li class="step">
+        <svg viewBox="0 0 240 140" aria-hidden="true">
+          <rect class="g-bg" width="240" height="140"/>
+          <rect class="g-card" x="22" y="22" width="196" height="96" rx="9"/>
+          <rect class="g-mark" x="22" y="22" width="5" height="96" rx="2"/>
+          <rect class="g-acc" x="38" y="34" width="46" height="20" rx="4"/><text x="61" y="48" text-anchor="middle" class="g-onacc" font-family="JetBrains Mono, monospace" font-weight="700" font-size="11">0:12.6</text>
+          <text x="92" y="48" class="g-mark" font-family="JetBrains Mono, monospace" font-weight="700" font-size="9">OPEN</text>
+          <text x="38" y="76" class="g-ink" font-family="Barlow, Arial, sans-serif" font-size="13">Make the title bigger,</text>
+          <text x="38" y="94" class="g-ink" font-family="Barlow, Arial, sans-serif" font-size="13">it's covered by the buttons</text>
+          <rect class="g-acc" x="150" y="100" width="56" height="12" rx="3" opacity="0"/>
+        </svg>
+        <h3>Say what to change</h3>
+        <p>Write it the way you'd tell an editor, in any language. Press <kbd>Enter</kbd> to save. Add as many notes as you need.</p>
+      </li>
+      <li class="step">
+        <svg viewBox="0 0 240 140" aria-hidden="true">
+          <rect class="g-bg" width="240" height="140"/>
+          <rect class="g-acc" x="110" y="18" width="112" height="34" rx="12"/><text x="166" y="40" text-anchor="middle" class="g-onacc" font-family="Barlow, Arial, sans-serif" font-weight="700" font-size="14">check notes</text>
+          <rect class="g-card" x="18" y="66" width="168" height="54" rx="12"/>
+          <circle class="g-done" cx="38" cy="86" r="9"/><path d="M33.5 86l3 3 6-6" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+          <text x="54" y="90" class="g-ink" font-family="Barlow, Arial, sans-serif" font-weight="600" font-size="13">Fixed. v2 is ready</text>
+          <text x="54" y="108" class="g-mut" font-family="Barlow, Arial, sans-serif" font-size="11">3 notes marked done</text>
+        </svg>
+        <h3>Send them to Claude</h3>
+        <p id="step4-text">Click <b>Copy notes</b> and paste them into your Claude chat. Claude edits, renders the next draft, and you review again.</p>
+      </li>
+    </ol>
+    <div class="keys" aria-label="Keyboard shortcuts">
+      <span><kbd>N</kbd> add note</span><span><kbd>Space</kbd> play / pause</span><span><kbd>←</kbd> <kbd>→</kbd> 1 second</span>
+      <span><kbd>Enter</kbd> save note</span><span><kbd>Esc</kbd> cancel</span><span>Click a timecode to jump to it</span>
+    </div>
+  </div>
+</dialog>
+
+<div class="drop" id="drop" hidden><p>Drop the video to review it</p></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const sel = $("draft-select"), screen = $("screen"), list = $("list"), timeEl = $("time"), addBtn = $("add");
+let video = null, db = null, drafts = [], current = null, notes = [], filter = "open", unsubNotes = null, pendingT = 0, editing = null;
+let localMode = false, localNotes = {}, lastNewest = null, seenOnce = false, published = false;
+
+const fmt = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = t - m * 60; return m + ":" + (s < 10 ? "0" : "") + s.toFixed(1); };
+const fmtShort = (t) => { const m = Math.floor(t / 60), s = Math.round(t - m * 60); return m + ":" + (s < 10 ? "0" : "") + s; };
+const toast = (msg) => { const d = document.createElement("div"); d.className = "toast"; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 1800); };
+const store = { get(k) { try { return JSON.parse(localStorage.getItem("rvs:" + k) || "null"); } catch (e) { return null; } },
+                set(k, v) { try { localStorage.setItem("rvs:" + k, JSON.stringify(v)); } catch (e) {} } };
+
+// ---------- player ----------
+function mountVideo(src) {
+  screen.innerHTML = ""; screen.hidden = false; $("empty-stage").hidden = true;
+  video = document.createElement("video");
+  video.src = src; video.playsInline = true; video.preload = "auto";
+  video.addEventListener("timeupdate", tick);
+  video.addEventListener("loadedmetadata", () => {
+    if (video.videoWidth && video.videoHeight) screen.style.aspectRatio = video.videoWidth + " / " + video.videoHeight;
+    $("scrub").setAttribute("aria-valuemax", Math.round(video.duration || 0));
+    drawRuler(); tick(); renderMarkers();
+  });
+  video.addEventListener("play", () => $("play").textContent = "Pause");
+  video.addEventListener("pause", () => $("play").textContent = "Play");
+  video.addEventListener("click", togglePlay);
+  video.addEventListener("error", () => toast("This video can't play here. Try an MP4 (H.264)."));
+  screen.appendChild(video);
+  // Touch Bar / media keys drive this player.
+  if ("mediaSession" in navigator) {
+    try {
+      const name = (drafts.find((d) => d.id === current) || {}).name || "Draft";
+      navigator.mediaSession.metadata = new MediaMetadata({ title: name, artist: "RVS" });
+      const h = { play: () => video.play(), pause: () => video.pause(),
+        seekbackward: (d) => seek(video.currentTime - ((d && d.seekOffset) || 1)),
+        seekforward: (d) => seek(video.currentTime + ((d && d.seekOffset) || 1)),
+        seekto: (d) => d && d.seekTime != null && seek(d.seekTime),
+        previoustrack: () => seek(video.currentTime - 1), nexttrack: () => seek(video.currentTime + 1) };
+      for (const [k, fn] of Object.entries(h)) { try { navigator.mediaSession.setActionHandler(k, fn); } catch (e) {} }
+    } catch (e) {}
+  }
+}
+function tick() {
+  if (!video) return;
+  const d = video.duration || 0, t = video.currentTime;
+  timeEl.innerHTML = fmt(t) + " <small>/ " + fmt(d) + "</small>";
+  addBtn.innerHTML = "+ Note at " + fmt(t) + " <kbd>N</kbd>";
+  const pct = d ? (100 * t / d) : 0;
+  $("fill").style.width = pct + "%"; $("head").style.left = pct + "%";
+  $("scrub").setAttribute("aria-valuenow", Math.round(t));
+  list.querySelectorAll(".note").forEach((el) => el.classList.toggle("now", Math.abs(+el.dataset.t - t) < 0.6));
+}
+function drawRuler() {
+  const r = $("ruler"); r.innerHTML = "";
+  const d = video && video.duration; if (!d) return;
+  const step = [1, 2, 5, 10, 15, 30, 60, 120, 300].find((s) => d / s <= 12) || 600;
+  for (let t = 0; t <= d + 0.01; t += step) {
+    const s = document.createElement("span"); s.style.left = (100 * t / d) + "%"; s.textContent = fmtShort(t);
+    if (t === 0) s.style.transform = "none";
+    r.appendChild(s);
+  }
+}
+function togglePlay() { if (!video) return; video.paused ? video.play() : video.pause(); }
+function seek(t) { if (!video) return; video.currentTime = Math.max(0, Math.min(t, (video.duration || t))); tick(); }
+
+$("play").onclick = togglePlay;
+$("back1").onclick = () => video && seek(video.currentTime - 1);
+$("fwd1").onclick = () => video && seek(video.currentTime + 1);
+// Click or drag on the timeline to scrub.
+(() => {
+  const sc = $("scrub"); let down = false;
+  const at = (e) => { const r = sc.getBoundingClientRect(); seek((e.clientX - r.left) / r.width * ((video && video.duration) || 0)); };
+  sc.addEventListener("pointerdown", (e) => { if (!video || e.target.classList.contains("pin")) return; down = true; sc.setPointerCapture(e.pointerId); at(e); });
+  sc.addEventListener("pointermove", (e) => { if (down) at(e); });
+  sc.addEventListener("pointerup", () => { down = false; });
+})();
+
+// ---------- notes ----------
+function openComposer(t, note) {
+  if (!video && !note) { toast("Load a draft first"); return; }
+  if (video) video.pause();
+  pendingT = note ? note.t : t; editing = note || null;
+  $("comp-time").textContent = fmt(pendingT);
+  $("note-text").value = note ? note.text : "";
+  $("composer").hidden = false; $("note-text").focus();
+}
+addBtn.onclick = () => openComposer(video ? video.currentTime : 0);
+$("comp-time").onclick = () => seek(pendingT);
+$("cancel").onclick = () => { $("composer").hidden = true; editing = null; };
+$("note-text").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("composer").requestSubmit(); }
+  if (e.key === "Escape") $("cancel").click();
+});
+$("composer").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("note-text").value.trim(); if (!text) return;
+  const body = { draft: current, t: Math.round(pendingT * 10) / 10, text, status: "open", created: Date.now() };
+  try {
+    if (localMode) {
+      const arr = localNotes[current] || (localNotes[current] = []);
+      if (editing) Object.assign(arr.find((n) => n.id === editing.id), { text }); else arr.push({ ...body, id: "l" + Date.now() });
+      store.set("localNotes", localNotes); syncFolder(); notes = arr.slice(); render();
+    } else if (editing) {
+      await db.doc("notes/" + editing.id).update({ text });
+    } else {
+      await db.collection("notes").add(body);
+    }
+    $("composer").hidden = true; editing = null; toast("Note saved");
+  } catch (err) { toast("Couldn't save the note (" + (err && err.code || "error") + "). Try again."); }
+});
+
+document.addEventListener("keydown", (e) => {
+  if ($("howto").open) return;
+  if (["TEXTAREA", "INPUT", "SELECT"].includes(document.activeElement.tagName)) return;
+  if (e.key === "n" || e.key === "N") { e.preventDefault(); addBtn.click(); }
+  else if (e.key === " ") { e.preventDefault(); togglePlay(); }
+  else if (e.key === "ArrowLeft" && video) seek(video.currentTime - 1);
+  else if (e.key === "ArrowRight" && video) seek(video.currentTime + 1);
+});
+
+document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+  filter = b.dataset.f; store.set("filter", filter);
+  document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-pressed", x === b)); render();
+});
+
+function renderMarkers() {
+  const sc = $("scrub"); sc.querySelectorAll(".pin").forEach((m) => m.remove());
+  if (!video || !video.duration) return;
+  notes.forEach((n) => {
+    const m = document.createElement("button");
+    m.className = "pin" + (n.status === "done" ? " done" : ""); m.type = "button";
+    m.style.left = (100 * n.t / video.duration) + "%"; m.title = fmt(n.t) + "  " + n.text;
+    m.setAttribute("aria-label", "Note at " + fmt(n.t));
+    m.onclick = () => seek(n.t); sc.appendChild(m);
+  });
+}
+function render() {
+  notes.sort((a, b) => a.t - b.t);
+  const shown = notes.filter((n) => filter === "all" || (filter === "done" ? n.status === "done" : n.status !== "done"));
+  const open = notes.filter((n) => n.status !== "done").length;
+  $("c-open").textContent = open + " open"; $("c-done").textContent = (notes.length - open) + " done";
+  list.innerHTML = "";
+  if (!shown.length) {
+    const d = document.createElement("div"); d.className = "empty";
+    d.innerHTML = !current ? "Load a draft, then press <b>N</b> wherever something needs a change. Your notes show up here."
+      : notes.length ? "Nothing here with this filter." : "No notes yet. Play the draft and press <b>N</b> where something needs a change.";
+    list.appendChild(d);
+  }
+  shown.forEach((n) => {
+    const el = document.createElement("article"); el.className = "note" + (n.status === "done" ? " done" : ""); el.dataset.t = n.t;
+    const row = document.createElement("div"); row.className = "row";
+    const chip = document.createElement("button"); chip.className = "chip"; chip.type = "button"; chip.textContent = fmt(n.t);
+    chip.title = "Jump to " + fmt(n.t); chip.onclick = () => seek(n.t);
+    const st = document.createElement("span"); st.className = "status"; st.textContent = n.status === "done" ? "Done" : "Open";
+    const tools = document.createElement("div"); tools.className = "tools";
+    const ed = document.createElement("button"); ed.type = "button"; ed.textContent = "Edit"; ed.onclick = () => openComposer(n.t, n);
+    const del = document.createElement("button"); del.type = "button"; del.className = "del"; del.textContent = "Delete";
+    del.onclick = async () => {
+      if (del.dataset.armed !== "1") { del.dataset.armed = "1"; del.textContent = "Delete?"; setTimeout(() => { del.dataset.armed = ""; del.textContent = "Delete"; }, 2500); return; }
+      if (localMode) { localNotes[current] = (localNotes[current] || []).filter((x) => x.id !== n.id); store.set("localNotes", localNotes); syncFolder(); notes = localNotes[current].slice(); render(); }
+      else { try { await db.doc("notes/" + n.id).delete(); } catch (e) { toast("Couldn't delete the note. Try again."); } }
+    };
+    tools.append(ed, del); row.append(chip, st, tools);
+    const tx = document.createElement("div"); tx.className = "text"; tx.textContent = n.text;
+    el.append(row, tx);
+    if (n.reply) { const r = document.createElement("div"); r.className = "reply"; r.textContent = "Claude: " + n.reply; el.appendChild(r); }
+    list.appendChild(el);
+  });
+  renderMarkers(); tick();
+}
+
+function notesText() {
+  const name = (drafts.find((d) => d.id === current) || {}).name || current || "draft";
+  return name + " notes\n" + notes.filter((n) => n.status !== "done").map((n) => fmt(n.t) + "  " + n.text).join("\n");
+}
+$("copy").onclick = async () => {
+  if (!notes.some((n) => n.status !== "done")) { toast("No open notes to copy"); return; }
+  const text = notesText();
+  try { await navigator.clipboard.writeText(text); toast("Copied. Paste it into Claude."); }
+  catch (e) { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); toast("Press Cmd+C (Ctrl+C) to copy"); setTimeout(() => ta.remove(), 5000); }
+};
+// Downloaded copy only: save the notes as a text file next to the video (the artifact viewer blocks downloads).
+$("save").onclick = () => {
+  if (!notes.length) { toast("No notes to save yet"); return; }
+  const base = ((drafts.find((d) => d.id === current) || {}).name || "draft").replace(/ \(this device\)$/, "").replace(/\.[^.]+$/, "");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([notesText() + "\n"], { type: "text/plain" }));
+  a.download = base + "-notes.txt"; document.body.appendChild(a); a.click(); a.remove();
+  toast("Saved " + base + "-notes.txt");
+};
+
+// ---------- drafts ----------
+function selectDraft(id) {
+  current = id; store.set("draft", id); localMode = id.startsWith("local-");
+  if (unsubNotes) { unsubNotes(); unsubNotes = null; }
+  const d = drafts.find((x) => x.id === id);
+  if (d && d.url) mountVideo(d.url);
+  if (localMode || !db) { notes = (localNotes[id] || []).slice(); render(); return; }
+  unsubNotes = db.collection("notes").where("draft", "==", id).onSnapshot((snap) => {
+    notes = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() })); render();
+  }, () => toast("Notes went offline. Reload the page."));
+}
+sel.onchange = () => {
+  if (!sel.value) return;
+  const d = drafts.find((x) => x.id === sel.value);
+  if (d && !d.url && !(video && current === d.id)) { toast("Open " + d.name.replace(/ \(this device\)$/, "") + " again to review it"); $("local-file").click(); }
+  selectDraft(sel.value);
+};
+$("local-file").onchange = (e) => { loadLocalFile(e.target.files[0]); e.target.value = ""; };
+
+let dragDepth = 0;
+const isFileDrag = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+document.addEventListener("dragenter", (e) => { if (!isFileDrag(e)) return; e.preventDefault(); dragDepth++; $("drop").hidden = false; $("stage").classList.add("over"); });
+document.addEventListener("dragover", (e) => { if (!isFileDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+document.addEventListener("dragleave", (e) => { if (!isFileDrag(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) { $("drop").hidden = true; $("stage").classList.remove("over"); } });
+document.addEventListener("drop", (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault(); dragDepth = 0; $("drop").hidden = true; $("stage").classList.remove("over");
+  const f = Array.from(e.dataTransfer.files).find((x) => x.type.startsWith("video/") || /\.(mp4|mov|m4v|webm)$/i.test(x.name));
+  if (f) loadLocalFile(f); else toast("That isn't a video file. Drop an MP4 or MOV.");
+});
+
+function loadLocalFile(f) {
+  if (!f) return;
+  const id = "local-" + f.name.replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 80);
+  if (!drafts.find((d) => d.id === id)) drafts.push({ id, name: f.name + " (this device)", url: "" });
+  store.set("localDrafts", drafts.filter((d) => d.id.startsWith("local-")).map(({ id, name }) => ({ id, name })));
+  fillSelect(); sel.value = id; selectDraft(id); mountVideo(URL.createObjectURL(f)); render(); toast("Loaded " + f.name);
+}
+function fillSelect() {
+  sel.innerHTML = "";
+  if (!drafts.length) { const o = document.createElement("option"); o.value = ""; o.textContent = "No video yet"; sel.appendChild(o); return; }
+  drafts.forEach((d, i) => { const o = document.createElement("option"); o.value = d.id; o.textContent = d.name + (i === 0 && !d.id.startsWith("local-") ? "  (latest)" : ""); sel.appendChild(o); });
+  if (current) sel.value = current;
+}
+
+// ---------- theme + guide ----------
+function effectiveTheme() { const t = document.documentElement.dataset.theme; return t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); }
+function paintThemeBtn() { $("theme").textContent = effectiveTheme() === "dark" ? "Light mode" : "Dark mode"; }
+$("theme").onclick = () => { const next = effectiveTheme() === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = next; store.set("theme", next); paintThemeBtn(); };
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", paintThemeBtn);
+const openGuide = () => { try { $("howto").showModal(); } catch (e) { $("howto").setAttribute("open", ""); } };
+$("howto-btn").onclick = openGuide;
+document.querySelectorAll("[data-howto]").forEach((b) => b.onclick = openGuide);
+$("howto-close").onclick = () => { $("howto").close ? $("howto").close() : $("howto").removeAttribute("open"); store.set("seenGuide", true); };
+$("howto").addEventListener("close", () => store.set("seenGuide", true));
+$("howto").addEventListener("click", (e) => { if (e.target === $("howto")) $("howto").close(); });
+
+// ---------- folder link (downloaded copy): notes save straight into the free247editor folder ----------
+// Chrome / Edge let a page write into a folder the user picks. Notes go to <folder>/rvs-notes/<video>.json;
+// Claude reads them on "check my revisions", marks each one done with a reply, and RVS shows the replies.
+const canFolder = "showDirectoryPicker" in window;
+let dirHandle = null, folderOk = false, lastPulled = "";
+const idb = (mode, fn) => new Promise((res, rej) => {
+  const rq = indexedDB.open("rvs", 1);
+  rq.onupgradeneeded = () => rq.result.createObjectStore("kv");
+  rq.onsuccess = () => { const tx = rq.result.transaction("kv", mode); const r = fn(tx.objectStore("kv")); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); };
+  rq.onerror = () => rej(rq.error);
+});
+const fileBase = (id) => (id || "draft").replace(/^local-/, "").replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_.-]/g, "_");
+async function notesDir() { return dirHandle.getDirectoryHandle("rvs-notes", { create: true }); }
+function paintFolder() {
+  const b = $("folder");
+  b.hidden = published || !canFolder;
+  b.classList.toggle("linked", folderOk);
+  $("folder-label").textContent = folderOk ? "Linked: " + dirHandle.name : dirHandle ? "Reconnect " + dirHandle.name : "Connect folder";
+  b.title = folderOk ? "Notes save into " + dirHandle.name + "/rvs-notes automatically. Click to pick a different folder." : "Pick your free247editor folder so Claude can read your notes";
+  setHints();
+}
+async function linkFolder() {
+  try {
+    if (dirHandle && !folderOk && (await dirHandle.requestPermission({ mode: "readwrite" })) === "granted") { folderOk = true; }
+    else {
+      const h = await window.showDirectoryPicker({ id: "free247editor", mode: "readwrite" });
+      let looksRight = false; for await (const [name] of h.entries()) if (name === "AGENTS.md" || name === "setup.mjs") { looksRight = true; break; }
+      if (!looksRight) toast("Heads up: that doesn't look like a free247editor folder");
+      dirHandle = h; folderOk = true; try { await idb("readwrite", (st) => st.put(h, "dir")); } catch (e) {}
+    }
+    paintFolder(); await syncFolder(true); if (folderOk) toast("Linked. Notes now save into " + dirHandle.name + "/rvs-notes");
+  } catch (e) { if (e && e.name !== "AbortError") toast("Couldn't link the folder. Try again."); }
+}
+$("folder").onclick = linkFolder;
+async function syncFolder(quiet) {
+  if (published || !folderOk || !current || !localMode) return;
+  const list = (localNotes[current] || []).slice().sort((a, b) => a.t - b.t);
+  const name = ((drafts.find((d) => d.id === current) || {}).name || current).replace(/ \(this device\)$/, "");
+  const doc = { tool: "RVS", video: name, updated: new Date().toISOString(),
+    how: "Open notes are changes to make at that time in the video. When a note is done, set its status to \"done\" and add a one-sentence reply.",
+    notes: list.map((n) => ({ id: n.id, time: fmt(n.t), t: n.t, text: n.text, status: n.status || "open", reply: n.reply || "" })) };
+  try {
+    const fh = await (await notesDir()).getFileHandle(fileBase(current) + ".json", { create: true });
+    const w = await fh.createWritable(); await w.write(JSON.stringify(doc, null, 2) + "\n"); await w.close();
+    lastPulled = JSON.stringify(doc.notes.map((n) => [n.id, n.status, n.reply]));
+  } catch (e) { folderOk = false; paintFolder(); if (!quiet) toast("Lost access to the folder. Click Reconnect."); }
+}
+// Pick up Claude's edits to the file: notes marked done and its replies.
+async function pullFolder() {
+  if (published || !folderOk || !current || !localMode || document.hidden) return;
+  try {
+    const fh = await (await notesDir()).getFileHandle(fileBase(current) + ".json");
+    const doc = JSON.parse(await (await fh.getFile()).text());
+    const sig = JSON.stringify((doc.notes || []).map((n) => [n.id, n.status, n.reply]));
+    if (sig === lastPulled) return;
+    lastPulled = sig;
+    const arr = localNotes[current] || []; let changed = 0;
+    (doc.notes || []).forEach((fn) => {
+      const n = arr.find((x) => x.id === fn.id); if (!n) return;
+      if ((fn.status || "open") !== (n.status || "open") || (fn.reply || "") !== (n.reply || "")) { n.status = fn.status || "open"; n.reply = fn.reply || ""; changed++; }
+    });
+    if (changed) { store.set("localNotes", localNotes); notes = arr.slice(); render(); toast("Claude updated " + changed + " note" + (changed > 1 ? "s" : "")); }
+  } catch (e) {}
+}
+setInterval(pullFolder, 4000);
+window.addEventListener("focus", pullFolder);
+
+function setHints() {
+  const linked = folderOk && dirHandle;
+  $("send-hint").innerHTML = published
+    ? "Done reviewing? Tell Claude <b>check notes</b>. It reads them here, fixes the draft and replies under each note."
+    : linked ? "Notes save into <b>" + dirHandle.name + "/rvs-notes</b>. Tell Claude <b>check my revisions</b>, or copy and paste them."
+    : canFolder ? "Click <b>Connect folder</b> and pick your free247editor folder, then just tell Claude <b>check my revisions</b>. Or copy and paste the notes."
+    : "Click <b>Copy notes</b> and paste them into Claude. (Open RVS in Chrome or Edge to save notes straight into your folder.)";
+  $("step4-text").innerHTML = published
+    ? "Tell Claude <b>check notes</b>. It reads your notes from here, makes the fixes, renders the next draft and replies under each note."
+    : "Either way works: <b>Connect folder</b> once (Chrome or Edge) and tell Claude <b>check my revisions</b>, or click <b>Copy notes</b> and paste them into your Claude chat. Claude edits, renders the next draft, and its replies show under your notes.";
+}
+function setMode() {
+  published = !!db;
+  $("save").hidden = published || canFolder;
+  paintFolder();
+}
+
+(async () => {
+  filter = store.get("filter") || "open";
+  document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.f === filter));
+  const th = store.get("theme"); if (th === "light" || th === "dark") document.documentElement.dataset.theme = th; paintThemeBtn();
+  localNotes = store.get("localNotes") || {};
+  drafts = (store.get("localDrafts") || []).map((d) => ({ ...d, url: "" }));
+  try { db = window.claude ? await window.claude.use("db") : null; } catch (e) { db = null; }
+  if (!db && canFolder) {
+    try {
+      dirHandle = (await idb("readonly", (st) => st.get("dir"))) || null;
+      if (dirHandle) folderOk = (await dirHandle.queryPermission({ mode: "readwrite" })) === "granted";
+    } catch (e) { dirHandle = null; }
+  }
+  setMode(); fillSelect(); render();
+  if (!store.get("seenGuide")) openGuide();
+  if (!db) return;
+  db.collection("drafts").orderBy("created", "desc").onSnapshot((snap) => {
+    const remote = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const locals = drafts.filter((d) => d.id.startsWith("local-"));
+    drafts = remote.concat(locals); fillSelect();
+    // Always land on the newest draft; a newer one arriving while the page is open takes over too.
+    const newest = (remote[0] || {}).id;
+    const isNewArrival = newest && newest !== lastNewest;
+    lastNewest = newest || lastNewest;
+    const pick = (isNewArrival || !current || !drafts.find((d) => d.id === current)) ? newest : current;
+    if (pick) { sel.value = pick; if (pick !== current) { selectDraft(pick); if (seenOnce) toast("Newest draft loaded"); } }
+    seenOnce = true;
+  }, () => toast("Couldn't load drafts. Reload the page."));
+})();
+</script>

@@ -1,0 +1,38 @@
+# Installed by setup.mjs on each computer
+kit/
+node_modules/
+
+# Your footage, renders, style, rules, and keys stay local
+.env
+inbox/*
+outbox/*
+my-sounds/*
+!inbox/.gitkeep
+!outbox/.gitkeep
+!my-sounds/.gitkeep
+my-style.md
+my-rules.md
+rvs-notes/
+*.transcribe.mp3
+
+# Sync tools
+*.sync-conflict-*
+~syncthing~*
+.stfolder/
+.stversions/
+.DS_Store
+Thumbs.db
+__pycache__/
+
+# Client skills hold client brand details; keep them local (this repo is public)
+.agents/skills/lauren-editor/
+.claude/skills/lauren-editor/
+
+# Personal style menu (has Jaycee's face and footage stills)
+my-style-menu/
+
+# Light graphics engine
+.venv/
+projects/*
+!projects/.gitkeep
+editor-settings.json
