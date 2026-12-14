@@ -2,7 +2,7 @@
 # Dropcut + free 24/7 AI Editor: one-paste installer for Mac.
 # Paste into Terminal:
 #   bash -c "$(curl -fsSL https://raw.githubusercontent.com/jcpgutierrez/free247editor/main/install/install-mac.sh)"
-# Installs Homebrew (asks for your Mac password once), Python, ffmpeg, Node, Git, Pillow and
+# Installs Homebrew (asks for your Mac password once), Python, ffmpeg, yt-dlp, Node, Git, Pillow and
 # HyperFrames, puts Dropcut and the free editor in Documents already connected, picks the
 # graphics engine by RAM, and opens Dropcut. Safe to run again.
 set -euo pipefail
@@ -36,6 +36,7 @@ say "2/6 Python, ffmpeg, Node, Git"
 NEED=()
 command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; assert sys.version_info >= (3, 9)' 2>/dev/null || NEED+=(python)
 command -v ffmpeg  >/dev/null 2>&1 || NEED+=(ffmpeg)
+command -v yt-dlp  >/dev/null 2>&1 || NEED+=(yt-dlp)
 if ! command -v node >/dev/null 2>&1 || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]; then NEED+=(node); fi
 # /usr/bin/git is a stub until the command line tools exist; Homebrew's install puts them in.
 git --version >/dev/null 2>&1 || NEED+=(git)

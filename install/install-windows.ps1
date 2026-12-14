@@ -1,7 +1,7 @@
 # Dropcut + free 24/7 AI Editor: one-paste installer for Windows 10/11.
 # Paste into PowerShell:
 #   irm https://raw.githubusercontent.com/jcpgutierrez/free247editor/main/install/install-windows.ps1 | iex
-# Installs Python, ffmpeg, Node, Git (with winget), Pillow and HyperFrames, puts Dropcut and the
+# Installs Python, ffmpeg, yt-dlp, Node, Git (with winget), Pillow and HyperFrames, puts Dropcut and the
 # free editor in Documents already connected, picks the graphics engine by RAM, and opens Dropcut.
 # Safe to run again.
 $ErrorActionPreference = 'Stop'
@@ -28,6 +28,7 @@ $pyOk = $false
 if (Has 'py') { & py -3 -c "import sys; assert sys.version_info >= (3, 9)" 2>$null; $pyOk = ($LASTEXITCODE -eq 0) }
 if (-not $pyOk) { $pkgs += 'Python.Python.3.12' }
 if (-not (Has 'ffmpeg')) { $pkgs += 'Gyan.FFmpeg' }
+if (-not (Has 'yt-dlp')) { $pkgs += 'yt-dlp.yt-dlp' }
 if (-not (Has 'git')) { $pkgs += 'Git.Git' }
 $nodeOk = $false
 if (Has 'node') { $nodeOk = [int]((node -p "process.versions.node.split('.')[0]")) -ge 22 }
