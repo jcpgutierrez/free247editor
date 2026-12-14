@@ -36,3 +36,4 @@ my-style-menu/
 projects/*
 !projects/.gitkeep
 editor-settings.json
+my-templates/
