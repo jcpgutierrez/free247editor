@@ -35,8 +35,8 @@ network access (Codex does by default), ask the user to approve network access f
 ## Graphics engine
 
 Read `editor-settings.json` before every edit. Setup picks by RAM: under 16 GB it is `pillow`
-(light graphics: cuts, zoom-ins, captions, cards, tags, lists and sound, drawn with Pillow and
-put together by ffmpeg, so it runs smoothly on an 8 GB laptop); 16 GB or more it is
+(light graphics: cuts, zoom-ins, captions, frame-by-frame motion graphics and sound, drawn
+with Pillow and streamed straight into ffmpeg, so it runs smoothly on an 8 GB laptop); 16 GB or more it is
 `hyperframes` (full motion graphics). Use that engine. If the file is missing, run setup.
 The user can switch any time ("use light graphics", "use HyperFrames"): run
 `node setup.mjs --graphics pillow` or `--graphics hyperframes`. On under 16 GB, warn once that
@@ -119,14 +119,31 @@ to step 6. `<py>` is the `python` path from `editor-settings.json`.
   graphics land. Write it all to `projects/<slug>/edit.json`. Run
   `<py> tools/light/light.py example projects/<slug>` once to see every field. `keep` is a list
   of `[first, last]` raw word indexes (or `"all"` to only remove dead air); `fix` maps a word
-  index to corrected text (or `null` to drop it); graphics are `hook`, `tag` (small, top, sharp),
-  `card` (centre, background blurs: emphasis only), `list` and `end`, each placed with `"word": N`
-  (starts on that spoken word) or `"start"`/`"end"` in seconds on the cut. Take the canvas,
-  caption position and colors, pace, color grade and sound from `my-style.md`.
+  index to corrected text (or `null` to drop it). Take the canvas, caption position and colors,
+  pace, color grade and sound from `my-style.md`.
+  Graphics are animated frame by frame and each is placed with `"word": N` (starts on that
+  spoken word) or `"start"`/`"end"` in seconds on the cut, plus `"dur"`. Two tiers:
+  - Float (small, sharp, near the top; the default, use most): `hook` (title, words pop in;
+    `kicker`, `hi` words in the accent color), `tag` (pill; `icon`, `side`), `highlight` (big
+    line, a marker sweeps behind `mark`; `style` marker, underline or circle), `kinetic` (the
+    spoken words from `word` to `to` pop in as they are said; `hi` word indexes; captions hide
+    while it shows), `type` (types itself out), `counter` (`value`, `from`, `prefix`, `suffix`,
+    `label`), `progress` (`value` percent, `label`), `icon` (big badge; `icon`, `text`).
+  - Hero (centre card, background blurs and dims: emphasis only, a few per video): `card`
+    (`title`, `sub`, `icon`), `list` (`title`, `items` as text or `{"text", "word"}` so each
+    row lands when it is said; `style` check, numbers or dots), `end` (`title`, `sub`,
+    `button`, `hold`). `counter`, `progress` and `icon` become hero with `"hero": true`.
+  - Icons: check, x, star, heart, bolt, arrow, up, down, play, clock, alert, bulb, chat,
+    camera, money, fire, plus, trend, eye, bell.
+  - Aim for a graphic every 3 to 5 seconds. Floats show one at a time and never on top of a
+    hero card; the engine trims or skips any that clash and prints a note, so read the notes.
 - L4. `<py> tools/light/light.py cut projects/<slug>` then
-  `<py> tools/light/light.py render projects/<slug> --draft --out outbox/<slug>-v1.mp4`.
-  Look at a few frames (ffmpeg `-ss <t> -frames:v 1`) at each graphic before showing it.
-  For notes, change `edit.json` and run both commands again. Final: render without `--draft`.
+  `<py> tools/light/light.py render projects/<slug> --draft --out outbox/<slug>-v1.mp4`, then
+  `<py> tools/light/light.py sheet projects/<slug>`: it saves `<video>-sheet.jpg` next to the
+  render, with two frames per graphic (arriving and settled). Look at it before showing the
+  draft: text inside its card, nothing over the face that matters, no empty card, list rows in
+  order. For notes, change `edit.json` and run the commands again (`cut` only when `keep`,
+  `fix`, `pace`, `zoom` or `grade` changed). Final: render without `--draft`.
 
 2. From `kit/`: `npm run new-video -- <slug>`. Copy the source to
    `kit/video-projects/<slug>/assets/raw.mp4` (transcode with ffmpeg if it is not MP4).

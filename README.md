@@ -76,7 +76,7 @@ YouTube and it gets its own framing and text placement.
 | Cuts | Removes dead air, breaths, false starts, and retakes |
 | Captions | Word by word, bold key words, key-word pills, or subtitles, in your position and colors |
 | Hook | Big text in the first 3 seconds, if you want it |
-| Motion graphics | Animated cards, pop-up clips, and overlays (HyperFrames + GSAP) on 16 GB or more; light Pillow cards, tags and lists under 16 GB, so it runs smoothly on an 8 GB laptop |
+| Motion graphics | Animated cards, pop-up clips, and overlays (HyperFrames + GSAP) on 16 GB or more; frame-by-frame Pillow motion graphics (pop-in titles, kinetic words, counters, progress bars, animated lists, icons) under 16 GB, so it runs smoothly on an 8 GB laptop |
 | Camera | Zoom-ins and reframing that keep your face clear |
 | Color | Natural, warm, cool, black and white, or orange and teal |
 | Sound | Sound effects and a music bed from files you put in `my-sounds` |

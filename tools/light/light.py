@@ -4,8 +4,9 @@
 The same steps as the hand-built edits it comes from: cut by word ranges, snap
 every cut to a real silence so no syllable is clipped, tighten long pauses,
 alternate a small punch-in zoom to hide jump cuts, word-by-word captions with
-the spoken word highlighted, Pillow-drawn cards and tags, synthesized sound
-effects, one ffmpeg pass for the final video. No browser and no Node needed.
+the spoken word highlighted, frame-by-frame motion graphics drawn with Pillow
+(motion.py) and streamed straight into ffmpeg, synthesized sound effects, one
+ffmpeg pass for the final video. No browser and no Node needed.
 
 A project is a folder with:
   assets/raw.mp4    the source (any ffmpeg-readable file)
@@ -16,10 +17,26 @@ Commands (run from the free247editor folder):
   python tools/light/light.py cut <project>          -> assets/cut.mp4 + assets/cut.json
   python tools/light/light.py render <project> [--draft] [--out file.mp4]
   python tools/light/light.py example <project>      -> writes a starter edit.json
+  python tools/light/light.py sheet <project> [video] -> contact sheet of every graphic
   python tools/light/light.py selftest <out.mp4>     -> renders a short test video
 
 Times in "graphics" are on the CUT timeline in seconds, or give "word": N (the raw
-word index from raw.json) and the graphic starts when that word is spoken.
+word index from raw.json) and the graphic starts when that word is spoken. List
+items, kinetic text and counters can be tied to words too (see EDIT_EXAMPLE).
+
+Graphic types (float = small, sharp, top; hero = centred card, background blurs):
+  hook       float  big title, words pop in one by one        text, kicker, hi
+  tag        float  pill that pops in                         text, icon, side
+  highlight  float  big line, marker sweeps behind a part     text, mark, style
+  kinetic    float  the spoken words, each pops as it is said word, to, hi, case
+  type       float  dark card, text types itself out          text
+  counter    float  number counts up and lands                value, from, prefix, suffix, label
+  progress   float  bar fills, percent counts with it         value, label
+  icon       float  big icon badge spins in with a ring       icon, text
+  card       hero   title + sub, words rise in                title, sub, icon
+  list       hero   rows slide in as they are said            title, items, style
+  end        hero   end card, button pulses, sparkles         title, sub, button, hold
+counter, progress and icon become hero with "hero": true. Icons: see motion.ICONS.
 """
 import array
 import json
@@ -33,10 +50,17 @@ import sys
 import tempfile
 import wave
 
+import threading
+import time
+import queue
+
 try:
-    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    from PIL import Image
 except ImportError:  # pragma: no cover
     sys.exit("Pillow is missing. Run: python -m pip install Pillow")
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import motion  # noqa: E402
 
 EDIT_EXAMPLE = {
     "canvas": [1080, 1920],
@@ -49,12 +73,18 @@ EDIT_EXAMPLE = {
     "captions": {"pos": "lower", "color": "#FFFFFF", "highlight": "#FFD23F",
                  "font": "Arial", "size": 72, "words": 3, "case": "as-is"},
     "graphics": [
-        {"type": "hook", "text": "Big hook text here", "start": 0.1, "end": 2.8},
-        {"type": "tag", "text": "Key word", "word": 12, "dur": 2.0},
-        {"type": "card", "title": "The main point", "sub": "one short line", "start": 6.0, "end": 9.0},
-        {"type": "list", "title": "3 things", "items": [["First", 10.0], ["Second", 11.0], ["Third", 12.0]],
-         "start": 9.6, "end": 13.5},
-        {"type": "end", "title": "Follow for more", "sub": "@yourname", "hold": 1.2},
+        {"type": "hook", "text": "Big hook text here", "kicker": "watch this", "hi": ["hook"], "start": 0.1, "end": 2.8},
+        {"type": "tag", "text": "Key word", "icon": "bolt", "word": 12, "dur": 2.0},
+        {"type": "kinetic", "word": 15, "to": 20, "hi": [18]},
+        {"type": "highlight", "text": "This is the one thing", "mark": "one thing", "style": "marker", "word": 22, "dur": 2.2},
+        {"type": "card", "title": "The main point", "sub": "one short line", "icon": "bulb", "word": 26, "dur": 3.0},
+        {"type": "counter", "value": 700000, "prefix": "₱", "suffix": "/mo", "label": "the goal", "word": 31, "dur": 2.6},
+        {"type": "progress", "value": 80, "label": "Almost there", "word": 35, "dur": 2.4},
+        {"type": "icon", "icon": "check", "text": "Done", "word": 38, "dur": 1.6},
+        {"type": "type", "text": "typed out letter by letter", "word": 40, "dur": 2.6},
+        {"type": "list", "title": "3 things", "word": 44, "dur": 4.5, "style": "check",
+         "items": [{"text": "First", "word": 45}, {"text": "Second", "word": 48}, {"text": "Third", "word": 51}]},
+        {"type": "end", "title": "Follow for more", "sub": "@yourname", "button": "Follow", "hold": 1.2},
     ],
     "sfx": True,
     "music": None,
@@ -113,6 +143,30 @@ def probe(path):
     return w, h, float(d["format"].get("duration", 0)), has_audio
 
 
+def total_ram_gb():
+    """Installed RAM in GB, or 0 if unknown (stdlib only, Mac / Windows / Linux).
+    LIGHT_RAM_GB=8 pretends, to test the small-computer settings."""
+    if os.environ.get("LIGHT_RAM_GB"):
+        return float(os.environ["LIGHT_RAM_GB"])
+    try:
+        if sys.platform == "darwin":
+            return int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout) / 2 ** 30
+        if os.name == "nt":
+            import ctypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [("len", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                            ("avail", ctypes.c_ulonglong), ("tp", ctypes.c_ulonglong), ("ap", ctypes.c_ulonglong),
+                            ("tv", ctypes.c_ulonglong), ("av", ctypes.c_ulonglong), ("ae", ctypes.c_ulonglong)]
+            m = MS()
+            m.len = ctypes.sizeof(MS)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return m.total / 2 ** 30
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30
+    except Exception:
+        return 0
+
+
 def hex_rgb(h, a=255):
     h = h.lstrip("#")
     return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
@@ -137,24 +191,6 @@ def load(p, default=None):
 def save(p, data):
     with open(p, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1, ensure_ascii=False)
-
-
-FONT_FILES = [
-    "/System/Library/Fonts/Supplemental/Arial Black.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-    "/Library/Fonts/Arial Bold.ttf",
-    "C:/Windows/Fonts/ariblk.ttf",
-    "C:/Windows/Fonts/arialbd.ttf",
-    "C:/Windows/Fonts/segoeuib.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-]
-
-
-def font(size, path=None):
-    for p in ([path] if path else []) + FONT_FILES:
-        if p and os.path.exists(p):
-            return ImageFont.truetype(p, size)
-    return ImageFont.load_default()
 
 
 # ------------------------------------------------------------------ cut
@@ -325,121 +361,16 @@ def cut(project):
     print(f"wrote {os.path.join(A, 'cut.mp4')} and cut.json")
 
 
-# ------------------------------------------------------------------ graphics
-def rounded(size, radius, fill):
-    im = Image.new("RGBA", size, (0, 0, 0, 0))
-    ImageDraw.Draw(im).rounded_rectangle([0, 0, size[0] - 1, size[1] - 1], radius=radius, fill=fill)
-    return im
-
-
-def wrap(draw, text, f, max_w):
-    lines, cur = [], ""
-    for word in str(text).split():
-        t = (cur + " " + word).strip()
-        if draw.textlength(t, font=f) <= max_w or not cur:
-            cur = t
-        else:
-            lines.append(cur)
-            cur = word
-    if cur:
-        lines.append(cur)
-    return lines
-
-
-def text_block(lines, f, fill, stroke=0, stroke_fill=None, spacing=1.12, align="center"):
-    probe_im = ImageDraw.Draw(Image.new("RGBA", (4, 4)))
-    asc, desc = f.getmetrics()
-    lh = int((asc + desc) * spacing)
-    w = int(max(probe_im.textlength(t, font=f) for t in lines)) + stroke * 2 + 4
-    h = lh * len(lines) + stroke * 2 + 4
-    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    for k, t in enumerate(lines):
-        tw = d.textlength(t, font=f)
-        x = (w - tw) / 2 if align == "center" else stroke
-        d.text((x, stroke + k * lh), t, font=f, fill=fill, stroke_width=stroke, stroke_fill=stroke_fill)
-    return im
-
-
-def shadowed(im, blur=18, alpha=110, off=(0, 10)):
-    pad = blur * 2
-    out = Image.new("RGBA", (im.width + pad * 2, im.height + pad * 2), (0, 0, 0, 0))
-    sh = Image.new("RGBA", im.size, (0, 0, 0, alpha))
-    sh.putalpha(im.getchannel("A").point(lambda v: v * alpha // 255))
-    out.alpha_composite(sh, (pad + off[0], pad + off[1]))
-    out = out.filter(ImageFilter.GaussianBlur(blur))
-    out.alpha_composite(im, (pad, pad))
-    return out, pad
-
-
-def graphic_layers(g, cw, ch, brand, font_file):
-    """Return [(PIL image, x, y, start, end, hero)] for one graphic."""
-    accent, ink, paper = brand["accent"], brand["ink"], brand["paper"]
-    kind = g.get("type", "tag")
-    s, e = g["start"], g["end"]
-    probe_d = ImageDraw.Draw(Image.new("RGBA", (4, 4)))
-    S = cw / 1080.0
-    if kind == "hook":
-        f = font(int(96 * S), font_file)
-        lines = wrap(probe_d, g["text"], f, cw * 0.84)
-        im = text_block(lines, f, hex_rgb(paper), stroke=int(7 * S), stroke_fill=hex_rgb(ink))
-        im, pad = shadowed(im, blur=int(16 * S), alpha=120)
-        return [(im, (cw - im.width) // 2, int(ch * 0.16) - pad, s, e, False)]
-    if kind == "tag":
-        f = font(int(54 * S), font_file)
-        t = text_block([g["text"]], f, hex_rgb(ink))
-        box = rounded((t.width + int(64 * S), t.height + int(30 * S)), int(30 * S), hex_rgb(accent))
-        box.alpha_composite(t, ((box.width - t.width) // 2, (box.height - t.height) // 2))
-        im, pad = shadowed(box, blur=int(14 * S), alpha=90)
-        return [(im, (cw - im.width) // 2, int(ch * 0.10) - pad, s, e, False)]
-    if kind in ("card", "end"):
-        ft, fs = font(int(84 * S), font_file), font(int(46 * S), font_file)
-        inner = cw * 0.72
-        tl = text_block(wrap(probe_d, g.get("title", ""), ft, inner), ft, hex_rgb(ink))
-        sl = text_block(wrap(probe_d, g.get("sub", ""), fs, inner), fs, hex_rgb(ink, 190)) if g.get("sub") else None
-        bw = int(max(tl.width, sl.width if sl else 0) + 120 * S)
-        bh = int(tl.height + (sl.height + 24 * S if sl else 0) + 110 * S)
-        box = rounded((bw, bh), int(46 * S), hex_rgb(paper))
-        bar = rounded((int(120 * S), int(12 * S)), int(6 * S), hex_rgb(accent))
-        box.alpha_composite(bar, ((bw - bar.width) // 2, int(30 * S)))
-        box.alpha_composite(tl, ((bw - tl.width) // 2, int(58 * S)))
-        if sl:
-            box.alpha_composite(sl, ((bw - sl.width) // 2, int(58 * S + tl.height + 24 * S)))
-        im, pad = shadowed(box, blur=int(24 * S), alpha=130)
-        return [(im, (cw - im.width) // 2, int(ch * 0.36 - im.height / 2), s, e, True)]
-    if kind == "list":
-        ft, fi = font(int(66 * S), font_file), font(int(52 * S), font_file)
-        items = g.get("items") or []
-        width = int(cw * 0.80)
-        tl = text_block(wrap(probe_d, g.get("title", ""), ft, width - 100 * S), ft, hex_rgb(ink))
-        row_h = int(fi.getmetrics()[0] + fi.getmetrics()[1] + 34 * S)
-        bh = int(tl.height + 80 * S + row_h * len(items) + 30 * S)
-        box = rounded((width, bh), int(42 * S), hex_rgb(paper))
-        box.alpha_composite(tl, ((width - tl.width) // 2, int(40 * S)))
-        im, pad = shadowed(box, blur=int(24 * S), alpha=130)
-        x0, y0 = (cw - im.width) // 2, int(ch * 0.34 - im.height / 2)
-        layers = [(im, x0, y0, s, e, True)]
-        for k, it in enumerate(items):
-            text, t = it[0], it[1]
-            dot = rounded((int(22 * S), int(22 * S)), int(11 * S), hex_rgb(accent))
-            tx = text_block([str(text)], fi, hex_rgb(ink), align="left")
-            row = Image.new("RGBA", (int(width - 120 * S), row_h), (0, 0, 0, 0))
-            row.alpha_composite(dot, (0, (row_h - dot.height) // 2))
-            row.alpha_composite(tx, (int(44 * S), (row_h - tx.height) // 2))
-            layers.append((row, x0 + pad + int(70 * S), y0 + pad + int(tl.height + 80 * S + k * row_h),
-                           max(s, float(t)), e, False))
-        return layers
-    raise SystemExit(f"Unknown graphic type: {kind}")
-
-
 # ------------------------------------------------------------------ captions
 def ts(t):
     cs = int(round(max(0.0, t) * 100))
     return f"{cs // 360000:d}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
 
 
-def captions_ass(words, cw, ch, C, path):
-    if C.get("pos", "lower") == "none":
+def captions_ass(words, cw, ch, C, path, hide=()):
+    """hide: (start, end) windows where a kinetic graphic already shows the words."""
+    words = [w for w in words if not any(a - 0.05 <= w["start"] < b for a, b in hide)]
+    if C.get("pos", "lower") == "none" or not words:
         open(path, "w").close()
         return 0
     size = int(C.get("size", 72) * cw / 1080)
@@ -536,6 +467,38 @@ class Bed:
         return [math.sin(2 * math.pi * (f + 500 * (1 - k / n)) * k / SR) * math.exp(-k / SR * 45) * min(1, k / 30)
                 for k in range(n)]
 
+    @staticmethod
+    def tone(f0, f1, dur, decay, gain=1.0):
+        n, ph, out = int(dur * SR), 0.0, []
+        for k in range(n):
+            ph += 2 * math.pi * (f0 + (f1 - f0) * k / n) / SR
+            out.append(math.sin(ph) * math.exp(-k / SR * decay) * min(1, k / 40) * gain)
+        return out
+
+    def click(self):
+        n, lp, out = int(0.012 * SR), 0.0, []
+        for k in range(n):
+            lp += 0.5 * (self.rnd.uniform(-1, 1) - lp)
+            out.append(lp * math.exp(-k / SR * 500) * 1.6)
+        return out
+
+    def sound(self, name):
+        """Named, synthesized effects; built once per render."""
+        if not hasattr(self, "_snd"):
+            self._snd = {}
+        if name not in self._snd:
+            self._snd[name] = {
+                "whoosh": lambda: self.whoosh(),
+                "swish": lambda: self.whoosh(0.28),
+                "chime": lambda: self.chime(),
+                "ding": lambda: self.chime((1760.0, 2637.0), 0.6),
+                "pop": lambda: self.pop(),
+                "tick": lambda: self.pop(1500, 0.045),
+                "click": lambda: self.click(),
+                "rise": lambda: self.tone(420, 980, 0.55, 3.0, 0.5),
+            }.get(name, lambda: self.pop())()
+        return self._snd[name]
+
     def write(self, path):
         peak = max(1e-6, max(abs(v) for v in self.buf))
         scale = min(1.0, 0.9 / peak)
@@ -549,35 +512,96 @@ class Bed:
 
 # ------------------------------------------------------------------ render
 def resolve_times(graphics, words, total, hold):
+    """Turn word anchors into cut-timeline seconds and apply the two-tier rule: hero cards
+    never overlap, floats come one at a time, and no float sits on top of a hero card."""
     by_i = {w["i"]: w for w in words}
+
+    def word_t(i):
+        w = by_i.get(int(i))
+        return w["start"] if w else None
+
+    def note(g, why):
+        print(f"note: {why}, skipping {g.get('type')} '{g.get('text') or g.get('title') or ''}'")
+
     out = []
     for g in graphics:
         g = dict(g)
+        kind = g["type"] = g.get("type", "tag")
         if "word" in g and "start" not in g:
-            w = by_i.get(int(g["word"]))
-            if not w:
-                print(f"note: word {g['word']} was cut, skipping {g.get('type')} '{g.get('text') or g.get('title')}'")
+            t = word_t(g["word"])
+            if t is None:
+                note(g, f"word {g['word']} was cut")
                 continue
-            g["start"] = max(0.0, w["start"] - 0.05)
-        if g.get("type") == "end" and "start" not in g:
+            g["start"] = max(0.0, t - 0.05)
+        if kind == "end" and "start" not in g:
             g["start"] = max(0.0, total - float(g.get("lead", 0.8)))
-        g.setdefault("start", 0.0)
+        g["start"] = float(g.get("start", 0.0))
+        if kind == "kinetic":
+            if "word" not in g:
+                note(g, "kinetic needs \"word\" (first spoken word) and \"to\" (last)")
+                continue
+            ws = [w for w in words if int(g["word"]) <= w["i"] <= int(g.get("to", g["word"]))]
+            if not ws:
+                note(g, "no kept words in that range")
+                continue
+            g.setdefault("end", ws[-1]["end"] + float(g.get("tail", 0.6)))
         if "end" not in g:
-            g["end"] = total + hold if g.get("type") == "end" else g["start"] + float(g.get("dur", 2.2))
+            g["end"] = total + hold if kind == "end" else g["start"] + float(g.get("dur", 2.2))
         g["end"] = min(float(g["end"]), total + hold)
-        g["start"] = float(g["start"])
+        if kind == "list":
+            items = []
+            for it in g.get("items") or []:
+                if isinstance(it, dict):
+                    t = word_t(it["word"]) if "word" in it else it.get("t", it.get("start"))
+                    items.append([str(it.get("text", "")), t])
+                elif isinstance(it, (list, tuple)):
+                    items.append([str(it[0]), float(it[1])])
+                else:
+                    items.append([str(it), None])
+            # Items without a time follow the one before; order on screen is always list order.
+            step = max(0.4, (g["end"] - g["start"] - 0.9) / max(1, len(items)))
+            prev, fixed = None, []
+            for txt, t in items:
+                t = float(t) - 0.04 if t is not None else (prev + step if prev is not None else g["start"] + 0.45)
+                t = max(t, prev + 0.15) if prev is not None else t
+                fixed.append([txt, t])
+                prev = t
+            g["items"] = fixed
         if g["end"] - g["start"] > 0.2:
             out.append(g)
-    # Centre cards (card, list, end) never overlap: an earlier one ends when the next begins.
-    big = sorted((g for g in out if g.get("type") in ("card", "list", "end")), key=lambda g: g["start"])
-    for a, b in zip(big, big[1:]):
+
+    heroes = sorted((g for g in out if motion.is_hero(g)), key=lambda g: g["start"])
+    for a, b in zip(heroes, heroes[1:]):
         a["end"] = min(a["end"], b["start"])
-    for g in out:
-        items = g.get("items") or []
-        if g.get("type") == "list" and items and not isinstance(items[0], (list, tuple)):
-            step = max(0.4, (g["end"] - g["start"] - 0.9) / max(1, len(items)))
-            g["items"] = [[t, g["start"] + 0.4 + k * step] for k, t in enumerate(items)]
-    return [g for g in out if g["end"] - g["start"] > 0.2]
+    heroes = [g for g in heroes if g["end"] - g["start"] > 0.3]
+    floats = []
+    for g in sorted((g for g in out if not motion.is_hero(g)), key=lambda g: g["start"]):
+        for h in heroes:
+            if g["start"] < h["end"] and h["start"] < g["end"]:
+                if g["start"] < h["start"]:
+                    g["end"] = min(g["end"], h["start"])
+                else:
+                    g["start"] = h["end"] + 0.05
+        if g["end"] - g["start"] >= 0.6:
+            floats.append(g)
+        else:
+            note(g, "it would sit on top of a centre card")
+    floats.sort(key=lambda g: g["start"])
+    for a, b in zip(floats, floats[1:]):
+        a["end"] = min(a["end"], b["start"])
+    floats = [g for g in floats if g["end"] - g["start"] > 0.3]
+    return sorted(heroes + floats, key=lambda g: g["start"])
+
+
+def blur_windows(spans, gap=0.6):
+    """Merge hero windows that nearly touch so the background stays blurred between them."""
+    out = []
+    for a, b in sorted(spans):
+        if out and a - out[-1][1] < gap:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
 
 
 def render(project, draft=False, out=None):
@@ -592,24 +616,25 @@ def render(project, draft=False, out=None):
     brand = {**EDIT_EXAMPLE["brand"], **(E.get("brand") or {})}
     has_end = any(g.get("type") == "end" for g in E.get("graphics") or [])
     hold = float(next((g.get("hold", 1.2) for g in E.get("graphics") or [] if g.get("type") == "end"), 0.0))
+    full = total + (hold if has_end else 0.0)
     work = os.path.join(A, "light")
     if os.path.isdir(work):
         shutil.rmtree(work)
     os.makedirs(work)
 
-    capcfg = {**EDIT_EXAMPLE["captions"], **(E.get("captions") or {})}
-    ngroups = captions_ass(C["words"], cw, ch, capcfg, os.path.join(work, "captions.ass"))
-
     graphics = resolve_times(E.get("graphics") or [], C["words"], total, hold if has_end else 0.0)
-    layers = []
-    for g in graphics:
-        layers += graphic_layers(g, cw, ch, brand, brand.get("font_file"))
-    hero = sorted([(s, e) for (_, _, _, s, e, h) in layers if h])
+    fonts = motion.Fonts(brand.get("font_file"), brand.get("body_font_file"))
+    els = motion.build(graphics, motion.Ctx(cw, ch, brand, fonts, C["words"]))
+    save(os.path.join(work, "graphics.json"), graphics)
+
+    capcfg = {**EDIT_EXAMPLE["captions"], **(E.get("captions") or {})}
+    hide = [(e.start, e.end) for e in els if e.kind == "kinetic"]
+    ngroups = captions_ass(C["words"], cw, ch, capcfg, os.path.join(work, "captions.ass"), hide)
 
     # Background blur behind hero cards, eased in and out (one gblur, driven by sendcmd).
     blur, ramp = 18, 0.35
     cmds = ["0.0 gblur@b sigma 0.01;"]
-    for a, b in hero:
+    for a, b in blur_windows([(e.start, e.end) for e in els if e.hero]):
         for k in range(9):
             u = k / 8
             v = 3 * u * u - 2 * u ** 3
@@ -621,51 +646,27 @@ def render(project, draft=False, out=None):
     with open(os.path.join(work, "blur.cmd"), "w") as f:
         f.write("\n".join(cmds) + "\n")
 
-    # Sound: pops on tags and list rows, whoosh into cards, chime on hook and end.
-    full = total + (hold if has_end else 0.0)
+    # Sound: every element lists its own cues (pops, ticks, whooshes, chimes).
     use_sfx = E.get("sfx", True)
     if use_sfx:
         bed = Bed(full)
-        W1, CH, PP, PP2 = bed.whoosh(), bed.chime(), bed.pop(), bed.pop(1320, 0.07)
-        for g in graphics:
-            t = g["start"]
-            if g["type"] in ("hook", "end"):
-                bed.add(t, CH, 0.14)
-            elif g["type"] in ("card", "list"):
-                bed.add(max(0, t - 0.12), W1, 0.22)
-            else:
-                bed.add(t, PP, 0.10)
-            for it in g.get("items") or []:
-                if isinstance(it, (list, tuple)):
-                    bed.add(float(it[1]) - 0.03, PP2, 0.06)
+        for e in els:
+            for t, name, gain in e.cues():
+                bed.add(max(0.0, t), bed.sound(name), gain)
         bed.write(os.path.join(work, "sfx.wav"))
 
-    inputs = ["-i", os.path.join("..", "cut.mp4")]
+    # Input 1 is the graphics, drawn frame by frame and piped in as raw RGBA.
+    inputs = ["-i", os.path.join("..", "cut.mp4"),
+              "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{cw}x{ch}", "-framerate", str(FPS),
+              "-thread_queue_size", "8", "-i", "pipe:0"]
     fc = [f"[0:v]tpad=stop_mode=clone:stop_duration={hold if has_end else 0:.2f},"
-          f"sendcmd=f=blur.cmd,gblur@b=sigma=0.01"]
-    fc[-1] += ",ass=captions.ass[v0];" if ngroups else "[v0];"
-    last = "v0"
-    for k, (im, x, y, s, e, h) in enumerate(layers):
-        name = f"g{k:02d}.png"
-        im.save(os.path.join(work, name))
-        dur = e - s
-        fade = min(0.18, dur / 3)
-        inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{dur:.3f}", "-i", name]
-        idx = len([i for i in inputs if i == "-i"]) - 1
-        fc.append(f"[{idx}:v]format=rgba,fade=t=in:st=0:d={fade:.3f}:alpha=1,"
-                  f"fade=t=out:st={max(0, dur - fade):.3f}:d={fade:.3f}:alpha=1,"
-                  f"setpts=PTS+{s:.3f}/TB[l{k}];")
-        rise = int(40 * cw / 1080)
-        fc.append(f"[{last}][l{k}]overlay=x={x}:y='{y}+{rise}*pow(max(0\\,1-(t-{s:.3f})/0.25)\\,2)':"
-                  f"eof_action=pass:enable='between(t,{s:.3f},{e:.3f})'[o{k}];")
-        last = f"o{k}"
-    fc.append(f"[{last}]format=yuv420p[v];")
+          f"sendcmd=f=blur.cmd,gblur@b=sigma=0.01" + (",ass=captions.ass" if ngroups else "") + "[v0];",
+          "[v0][1:v]overlay=0:0:eof_action=pass,format=yuv420p[v];"]
     audio = ["[0:a]apad[a0]"]
     mix = ["[a0]"]
     if use_sfx:
         inputs += ["-i", "sfx.wav"]
-        idx = len([i for i in inputs if i == "-i"]) - 1
-        audio.append(f"[{idx}:a]aresample=48000,pan=stereo|c0=c0|c1=c0[sfx]")
+        audio.append("[2:a]aresample=48000,pan=stereo|c0=c0|c1=c0[sfx]")
         mix.append("[sfx]")
     music = E.get("music")
     if music:
@@ -689,12 +690,92 @@ def render(project, draft=False, out=None):
     out = os.path.abspath(out or os.path.join(renders, os.path.basename(os.path.abspath(project)) + ("-draft" if draft else "") + ".mp4"))
     os.makedirs(os.path.dirname(out), exist_ok=True)
     q = ["-preset", "veryfast", "-crf", "22"] if draft else ["-preset", "medium", "-crf", "18"]
-    run(["ffmpeg", "-y", "-loglevel", "error", *inputs, *fc_args("final.filter"),
-         "-map", "[v]", "-map", "[a]", "-t", f"{full:.3f}", "-r", str(FPS), "-c:v", "libx264", *q,
-         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out], cwd=work)
-    print(f"captions: {ngroups} phrases | graphics: {len(graphics)} ({len(layers)} layers) | "
-          f"length {full:.1f}s")
+    # The encoder holds frames in flight per thread and for look-ahead: on computers under 12 GB
+    # cap both (about 1.4 GB peak for ffmpeg instead of 2+ GB). LIGHT_THREADS=n overrides.
+    ram = total_ram_gb()
+    small = bool(ram) and ram < 12
+    threads = int(os.environ.get("LIGHT_THREADS") or (min(6, os.cpu_count() or 4) if small else 0))
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", *inputs, *fc_args("final.filter"),
+           "-map", "[v]", "-map", "[a]", "-t", f"{full:.3f}", "-r", str(FPS), "-c:v", "libx264", *q,
+           *(["-threads", str(threads)] if threads else []),
+           *(["-x264-params", "rc-lookahead=20"] if small else []),
+           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]
+    n_frames = int(math.ceil(full * FPS))
+    t0 = time.time()
+    with open(os.path.join(work, "ffmpeg.log"), "w+b") as log:
+        proc = subprocess.Popen(cmd, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log)
+        frames = queue.Queue(maxsize=4)   # a few frames in flight, never the whole track
+        broken = []
+
+        def pump():
+            while True:
+                b = frames.get()
+                if b is None:
+                    return
+                if not broken:
+                    try:
+                        proc.stdin.write(b)
+                    except (BrokenPipeError, OSError):
+                        broken.append(1)
+
+        th = threading.Thread(target=pump, daemon=True)
+        th.start()
+        drawn, reused, empty = motion.stream(els, cw, ch, n_frames, FPS, frames.put)
+        frames.put(None)
+        th.join()
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+        rc = proc.wait()
+        if rc != 0:
+            log.seek(0)
+            tail = "\n".join(log.read().decode("utf-8", "replace").strip().splitlines()[-12:])
+            sys.exit(f"ffmpeg failed:\n{tail}")
+    save(os.path.join(work, "last.json"), {"out": out})
+    print(f"captions: {ngroups} phrases | graphics: {len(els)} | frames: {drawn} drawn, {reused} held, "
+          f"{empty} empty | {time.time() - t0:.1f}s | length {full:.1f}s")
     print(f"wrote {out}")
+    return out
+
+
+# ------------------------------------------------------------------ contact sheet
+def sheet(project, video=None):
+    """Two frames per graphic (arriving, settled) in one image, to check every graphic fast."""
+    import io
+    work = os.path.join(project, "assets", "light")
+    G = load(os.path.join(work, "graphics.json"))
+    video = video or (load(os.path.join(work, "last.json")) or {}).get("out")
+    if not G or not video or not os.path.exists(video):
+        sys.exit("Render first: light.py render <project>")
+    shots = []
+    for g in G:
+        s, e = g["start"], g["end"]
+        label = f"{g['type']} {g.get('text') or g.get('title') or ''}"[:28]
+        shots.append((s + 0.18, label + " (in)"))
+        shots.append((max(s + 0.5, e - 0.45), label))
+    tw, cols = 240, 6
+    thumbs = []
+    for t, label in shots:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", video, "-frames:v", "1",
+                            "-vf", f"scale={tw}:-2", "-f", "image2pipe", "-vcodec", "png", "-"], capture_output=True)
+        if r.returncode == 0 and r.stdout:
+            thumbs.append((Image.open(io.BytesIO(r.stdout)).convert("RGB"), f"{t:.1f}s {label}"))
+    if not thumbs:
+        sys.exit("No frames could be read from " + video)
+    th = thumbs[0][0].height
+    f = motion.Fonts().get("body", 15)
+    rows = (len(thumbs) + cols - 1) // cols
+    im = Image.new("RGB", (cols * (tw + 8) + 8, rows * (th + 30) + 8), (24, 24, 24))
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(im)
+    for k, (t_im, label) in enumerate(thumbs):
+        x, y = 8 + (k % cols) * (tw + 8), 8 + (k // cols) * (th + 30)
+        im.paste(t_im, (x, y))
+        d.text((x + 2, y + th + 6), label, font=f, fill=(235, 235, 235))
+    out = os.path.splitext(video)[0] + "-sheet.jpg"
+    im.save(out, quality=88)
+    print(f"wrote {out} ({len(thumbs)} frames)")
     return out
 
 
@@ -704,21 +785,28 @@ def selftest(out):
     try:
         A = os.path.join(tmp, "assets")
         os.makedirs(A)
-        # 9 s test clip: tone with a 1.4 s silent gap the cut should remove.
-        run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=30:d=9",
-             "-f", "lavfi", "-i", "sine=f=330:r=48000:d=9",
+        # 14 s test clip: tone with a 1.4 s silent gap the cut should remove.
+        run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=30:d=14",
+             "-f", "lavfi", "-i", "sine=f=330:r=48000:d=14",
              "-af", "volume='if(between(t,3.6,5.0),0,0.5)':eval=frame",
              "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
              os.path.join(A, "raw.mp4")])
-        names = "This is your light graphics test video made with Pillow".split()
-        times = [0.2, 0.6, 1.0, 1.4, 2.0, 2.5, 3.0, 5.2, 5.9, 6.6]
-        words = [{"text": t, "start": s, "end": s + 0.35} for t, s in zip(names, times)]
+        names = ("This is your light graphics test video made with Pillow and it counts "
+                 "to one hundred then lists three things first second third done").split()
+        times = [0.2, 0.6, 1.0, 1.4, 2.0, 2.5, 3.0, 5.2, 5.6, 5.9, 6.3, 6.6, 7.0, 7.3, 7.6, 8.0,
+                 8.8, 9.1, 9.5, 10.0, 10.6, 11.2, 12.4]
+        words = [{"text": t, "start": s, "end": s + 0.3} for t, s in zip(names, times)]
         words[-1]["text"] += "."
         save(os.path.join(A, "raw.json"), {"words": words})
         save(os.path.join(tmp, "edit.json"), {
             "keep": "all", "pace": "tight", "zoom": 1.08,
-            "graphics": [{"type": "hook", "text": "Light graphics test", "start": 0.1, "end": 2.2},
-                         {"type": "tag", "text": "Pillow", "word": 9, "dur": 1.0},
+            "graphics": [{"type": "hook", "text": "Light graphics test", "kicker": "selftest", "start": 0.1, "end": 2.0},
+                         {"type": "kinetic", "word": 2, "to": 6, "hi": [5]},
+                         {"type": "tag", "text": "Pillow", "icon": "bolt", "word": 9, "dur": 1.0},
+                         {"type": "counter", "value": 100, "label": "counts", "word": 12, "dur": 2.0},
+                         {"type": "list", "title": "Three things", "word": 17, "dur": 3.2,
+                          "items": [{"text": "First", "word": 19}, {"text": "Second", "word": 20},
+                                    {"text": "Third", "word": 21}]},
                          {"type": "end", "title": "Setup works", "sub": "ready to edit", "hold": 1.0}]})
         cut(tmp)
         render(tmp, draft=True, out=out)
@@ -729,7 +817,7 @@ def selftest(out):
 
 
 def main(argv):
-    if len(argv) < 2 or argv[0] not in ("cut", "render", "example", "selftest"):
+    if len(argv) < 2 or argv[0] not in ("cut", "render", "example", "selftest", "sheet"):
         print(__doc__)
         return 1
     cmd, target = argv[0], argv[1]
@@ -744,6 +832,8 @@ def main(argv):
         print("wrote", p)
     elif cmd == "cut":
         cut(target)
+    elif cmd == "sheet":
+        sheet(target, argv[2] if len(argv) > 2 else None)
     else:
         out = argv[argv.index("--out") + 1] if "--out" in argv else None
         render(target, draft="--draft" in argv, out=out)
