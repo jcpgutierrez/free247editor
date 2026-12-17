@@ -16,6 +16,31 @@ function Ok($m) { Write-Host "   $m" }
 function Stop-Install($m) { Write-Host "`nINSTALL STOPPED: $m" -ForegroundColor Red; throw 'install stopped' }
 function Reload-Path { $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') }
 function Has($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
+# A Python that really runs (3.9+), as a full path. The py launcher can point at an old Python whose folder is
+# gone (a removed D: drive, a deleted folder): that must count as "no Python", never stop the install.
+function Test-Py($exe, $pre) {
+  $ErrorActionPreference = 'Continue'
+  try {
+    $out = & $exe @pre -c "import sys; assert sys.version_info >= (3, 9); print(sys.executable)" 2>$null
+    if ($LASTEXITCODE -eq 0 -and $out) {
+      $p = "$(@($out)[-1])".Trim()
+      if ($p -and (Test-Path $p)) { return $p }
+    }
+  } catch {}
+  return $null
+}
+function Find-Python {
+  $tries = @(@('py', @('-3.12')), @('py', @('-3.13')), @('py', @('-3.11')), @('py', @('-3.10')), @('py', @('-3')), @('python', @()))
+  foreach ($t in $tries) { if (Has $t[0]) { $p = Test-Py $t[0] $t[1]; if ($p) { return $p } } }
+  foreach ($d in @("$env:LOCALAPPDATA\Programs\Python", $env:ProgramFiles)) {
+    if (-not $d -or -not (Test-Path $d)) { continue }
+    foreach ($f in (Get-ChildItem $d -Filter 'Python3*' -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+      $exe = Join-Path $f.FullName 'python.exe'
+      if (Test-Path $exe) { $p = Test-Py $exe @(); if ($p) { return $p } }
+    }
+  }
+  return $null
+}
 
 try {
 New-Item -ItemType Directory -Force -Path $Docs | Out-Null
@@ -23,10 +48,9 @@ New-Item -ItemType Directory -Force -Path $Docs | Out-Null
 Say '1/6 Python, ffmpeg, Node, Git (winget)'
 if (-not (Has 'winget')) { Stop-Install 'winget is missing. Open Microsoft Store, update "App Installer", then run this line again.' }
 $pkgs = @()
-# 'python' may be the Microsoft Store shortcut, which is not real Python; the py launcher is.
-$pyOk = $false
-if (Has 'py') { & py -3 -c "import sys; assert sys.version_info >= (3, 9)" 2>$null; $pyOk = ($LASTEXITCODE -eq 0) }
-if (-not $pyOk) { $pkgs += 'Python.Python.3.12' }
+# 'python' may be the Microsoft Store shortcut and 'py' may point at a removed Python: Find-Python checks that it runs.
+$PyExe = Find-Python
+if (-not $PyExe) { $pkgs += 'Python.Python.3.12' }
 if (-not (Has 'ffmpeg')) { $pkgs += 'Gyan.FFmpeg' }
 if (-not (Has 'yt-dlp')) { $pkgs += 'yt-dlp.yt-dlp' }
 if (-not (Has 'git')) { $pkgs += 'Git.Git' }
@@ -39,7 +63,11 @@ foreach ($p in $pkgs) {
   if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189) { Stop-Install "winget could not install $p. Read the message above." }
 }
 Reload-Path
-foreach ($c in 'py', 'ffmpeg', 'git', 'node') { if (-not (Has $c)) { Stop-Install "$c is still missing. Close PowerShell, open a new one, and run this line again." } }
+if (-not $PyExe) { $PyExe = Find-Python }
+if (-not $PyExe) { Stop-Install "Python is still missing. Close PowerShell, open a new one, and run this line again." }
+$env:DROPCUT_PYTHON = $PyExe   # setup.mjs uses this same Python
+foreach ($c in 'ffmpeg', 'git', 'node') { if (-not (Has $c)) { Stop-Install "$c is still missing. Close PowerShell, open a new one, and run this line again." } }
+Ok "Python: $PyExe"
 Ok "Python, ffmpeg, Node $(node -v), Git: OK"
 
 Say "2/6 Free 24/7 AI Editor -> $Docs\free247editor"
@@ -76,6 +104,9 @@ if (Test-Path $Dc) {
   $Old = Join-Path $Docs ('Dropcut-old-' + (Get-Date -Format 'yyyyMMdd-HHmmss')); Move-Item $Dc $Old; Ok "Your old Dropcut folder is kept as $Old"
 }
 Move-Item $server.DirectoryName $Dc
+# "Start Dropcut.bat" tries this computer's working Python first (a stale py/python entry can't break it)
+$Bat = Join-Path $Dc 'Start Dropcut.bat'
+if ((Test-Path $Bat) -and ($PyExe -match '^[\x20-\x7E]+$')) { (Get-Content $Bat -Raw).Replace('python server.py || py server.py', "`"$PyExe`" server.py || python server.py || py server.py") | Set-Content $Bat -Encoding ASCII }
 Get-ChildItem $Dc -Recurse | Unblock-File
 Remove-Item $Tmp -Recurse -Force
 Ok 'Dropcut installed.'
@@ -107,8 +138,7 @@ if (-not $env:DROPCUT_NO_OPEN) {
   $up = $false
   try { Invoke-WebRequest -UseBasicParsing "http://localhost:$Port/api/status" -TimeoutSec 2 | Out-Null; $up = $true } catch {}
   if (-not $up) {
-    $py = (Get-Command py).Source
-    Start-Process -FilePath $py -ArgumentList '-3', 'server.py', $Port -WorkingDirectory $Dc -WindowStyle Minimized
+    Start-Process -FilePath $PyExe -ArgumentList 'server.py', $Port -WorkingDirectory $Dc -WindowStyle Minimized
     Start-Sleep -Seconds 2
   }
   Start-Process "http://localhost:$Port"

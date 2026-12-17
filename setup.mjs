@@ -5,7 +5,7 @@
 //   node setup.mjs                       picks graphics by RAM: under 16 GB light (Pillow), else HyperFrames
 //   node setup.mjs --graphics pillow     or --graphics hyperframes, to choose yourself
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,8 +59,11 @@ console.log(`${ramGb} GB RAM: ${graphics === 'pillow' ? 'light graphics (Pillow)
 
 step('Python and Pillow (light graphics engine)');
 const venvPy = win ? join(root, '.venv', 'Scripts', 'python.exe') : join(root, '.venv', 'bin', 'python');
+// A .venv made from a Python that was later removed no longer runs: make it again.
+if (existsSync(join(root, '.venv')) && !run(venvPy, ['-c', 'pass'], root, true)) rmSync(join(root, '.venv'), { recursive: true, force: true });
 if (!existsSync(venvPy)) {
-  const base = [['python3', []], ['python', []], ['py', ['-3']]].find(([c, a]) => run(c, [...a, '-c', 'import sys; assert sys.version_info >= (3, 9)'], root, true));
+  const tries = [...(process.env.DROPCUT_PYTHON ? [[process.env.DROPCUT_PYTHON, []]] : []), ['python3', []], ['python', []], ['py', ['-3']]];
+  const base = tries.find(([c, a]) => run(c, [...a, '-c', 'import sys; assert sys.version_info >= (3, 9)'], root, true));
   if (!base) fail(`Python 3.9 or newer is missing.\nInstall with: ${win ? 'winget install Python.Python.3.12' : 'brew install python'}`);
   if (!run(base[0], [...base[1], '-m', 'venv', join(root, '.venv')])) fail('could not create the Python environment in .venv.');
 }

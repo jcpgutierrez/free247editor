@@ -45,6 +45,11 @@ if [ ${#NEED[@]} -gt 0 ]; then
   brew install "${NEED[@]}" || stop "brew install ${NEED[*]} failed. Read the error above."
 fi
 hash -r
+# A python3 earlier on PATH can be left over from a removed install: use Homebrew's if that one doesn't run.
+if ! python3 -c 'import sys; assert sys.version_info >= (3, 9)' >/dev/null 2>&1; then
+  export PATH="$(brew --prefix)/bin:$PATH"; hash -r
+  python3 -c 'import sys; assert sys.version_info >= (3, 9)' >/dev/null 2>&1 || stop "Python 3.9+ still doesn't run. Run: brew reinstall python, then run this line again."
+fi
 ok "Python $(python3 -c 'import platform; print(platform.python_version())'), $(ffmpeg -version | head -1 | cut -d' ' -f1-3), Node $(node -v), $(git --version)"
 
 say "3/6 Free 24/7 AI Editor -> $DOCS/free247editor"
