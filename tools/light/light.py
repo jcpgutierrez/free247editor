@@ -658,7 +658,7 @@ def render(project, draft=False, out=None):
     # Input 1 is the graphics, drawn frame by frame and piped in as raw RGBA.
     inputs = ["-i", os.path.join("..", "cut.mp4"),
               "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{cw}x{ch}", "-framerate", str(FPS),
-              "-thread_queue_size", "8", "-i", "pipe:0"]
+              "-i", "pipe:0"]    # no -thread_queue_size here: ffmpeg 9.1 refuses it on an input
     fc = [f"[0:v]tpad=stop_mode=clone:stop_duration={hold if has_end else 0:.2f},"
           f"sendcmd=f=blur.cmd,gblur@b=sigma=0.01" + (",ass=captions.ass" if ngroups else "") + "[v0];",
           "[v0][1:v]overlay=0:0:eof_action=pass,format=yuv420p[v];"]
